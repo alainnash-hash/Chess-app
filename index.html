@@ -864,6 +864,19 @@ function queueMatch(){
     QT.push(setTimeout(()=>{el.classList.add('out');QT.push(setTimeout(()=>{queueStop();el.className='queue';el.innerHTML='';go('play');showVS(()=>{newGame()})},280))},1250))},2000+Math.random()*1800));
   document.getElementById('qcancel').onclick=()=>{queueStop();el.className='queue';el.innerHTML='';sfx('tap')};
 }
+/* ---- page entrance animations (all tabs) ---- */
+function viewIn(v){
+  if(v==='home'||v==='play')return;
+  try{if(matchMedia('(prefers-reduced-motion: reduce)').matches)return}catch(e){}
+  const el=document.querySelector(`[data-view="${v}"]`);if(!el||!el.animate)return;
+  const SUB=['rows','tiles','bgrid','sum','cnt','bgrid2'];let n=0;const list=[];
+  [...el.children].forEach(k=>{if(k.offsetParent===null&&getComputedStyle(k).position!=='fixed')return;
+    const sub=SUB.some(c=>k.classList.contains(c))?[...k.children].filter(x=>x.offsetParent!==null).slice(0,14):[];
+    if(sub.length)sub.forEach(s=>list.push(s));else list.push(k)});
+  list.forEach((k,i)=>{const lab=k.classList.contains('lab'),first=i===0;
+    const from=first?{opacity:0,scale:'.7',translate:'0 -20px'}:lab?{opacity:0,translate:'-60px 0'}:{opacity:0,translate:(i%2?'-':'')+'70px 0'};
+    k.animate([from,{opacity:1,scale:'1',translate:'0 0'}],{duration:first?480:420,delay:Math.min(i,12)*55,easing:'cubic-bezier(.2,1.35,.4,1)',fill:'backwards'})});
+}
 
 
 const PV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -1435,7 +1448,7 @@ function render(){
   if($('sheet').classList.contains('on'))renderSheet();
 }
 function go(v){if(v==='home'&&view!=='home')homeEnter=true;view=v;document.querySelectorAll('[data-view]').forEach(e=>e.classList.toggle('hide',e.dataset.view!==v));
-  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.go===(v==='play'?'home':v)?'page':'false'));syncInGame();render();scrollTo(0,0)}
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.go===(v==='play'?'home':v)?'page':'false'));syncInGame();render();scrollTo(0,0);viewIn(v)}
 
 /* ---------- match report ---------- */
 function openReport(){
@@ -2232,7 +2245,7 @@ body.ingame .gmenu:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(
 .pz-danger{border-color:var(--pink)!important;color:var(--pink)!important}
 /* ===== HOME LOBBY ===== */
 .home{display:grid;gap:18px;padding:4px 2px 24px}
-.rs{display:inline-block;padding:0 .06em;margin:0 .02em;transform:rotate(var(--r));font-style:italic}
+.rs{display:inline-block;padding:.02em .1em 0;margin:0 .04em;transform:rotate(var(--r));font-style:normal}
 .rs.r0{background:#000;color:#fff}.rs.r1{background:#fff;color:#000;box-shadow:0 0 0 3px #000}.rs.r2{background:var(--pink);color:#fff;box-shadow:0 0 0 3px #000}
 .rs-sp{display:inline-block;width:.25em}
 /* hero */
