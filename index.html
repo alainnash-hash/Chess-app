@@ -750,9 +750,12 @@ function onlineBoot(){
 }
 if(window.ccWeb)addEventListener('load',()=>setTimeout(onlineBoot,300));
 /* ---- full-screen match mode ---- */
-let inGame=false;
-function setInGame(v){inGame=!!v;document.body.dataset.gm=gm;document.body.classList.toggle('ingame',inGame&&view==='play')}
-function syncInGame(){if(over&&inGame)setTimeout(()=>setInGame(false),2100);else{document.body.dataset.gm=gm;document.body.classList.toggle('ingame',inGame&&view==='play')}}
+let inGame=false,igT=0;
+function setInGame(){syncInGame()}
+function syncInGame(){const B=document.body,gate=document.getElementById('gate'),on=view==='play'&&!over&&!(gate&&gate.classList.contains('on'));
+  B.dataset.gm=gm;
+  if(on){clearTimeout(igT);igT=0;B.classList.add('ingame')}
+  else if(B.classList.contains('ingame')){if(over&&view==='play'){if(!igT)igT=setTimeout(()=>{igT=0;B.classList.remove('ingame')},2100)}else{clearTimeout(igT);igT=0;B.classList.remove('ingame')}}}
 function openPause(){
   const el=document.getElementById('pause'),pr=gm==='practice',lbl=['Mute','SFX','Music'][amode];
   el.innerHTML=`<div class="pz-box"><h2>PAUSED</h2>
@@ -760,7 +763,8 @@ function openPause(){
     ${pr?`<button class="btn" data-p="hint" type="button">HINT</button><button class="btn" data-p="undo" type="button">UNDO MOVE</button>`:''}
     <div class="pz-row"><button class="btn" data-p="flip" type="button">FLIP BOARD</button><button class="btn" data-p="snd" type="button">SOUND: ${lbl.toUpperCase()}</button></div>
     <button class="btn" data-p="home" type="button">MENU (KEEP GAME)</button>
-    <button class="btn pz-danger" data-p="resign" type="button">${pr?'NEW GAME':'RESIGN'}</button></div>`;
+    ${gm==='online'?'':`<button class="btn" data-p="new" type="button">NEW GAME</button>`}
+    ${pr?'':`<button class="btn pz-danger" data-p="resign" type="button">RESIGN</button>`}</div>`;
   el.className='pausev on';sfx('tap');
   el.onclick=e=>{const b=e.target.closest('[data-p]');if(!b){if(e.target===el)close();return}const k=b.dataset.p;
     if(k==='resume')close();
@@ -768,8 +772,9 @@ function openPause(){
     if(k==='undo'){close();doUndo()}
     if(k==='flip'){flipped=!flipped;save();renderPlay();close()}
     if(k==='snd'){amode=(amode+2)%3;LS('chesscoach.audio',amode);applyAudio();unlock();openPause()}
-    if(k==='home'){close();setInGame(false);go('rank')}
-    if(k==='resign'){close();if(pr){openSheet()}else{finish({res:UC==='w'?'0-1':'1-0',why:'Resigned'})}}};
+    if(k==='home'){close();go('rank')}
+    if(k==='new'){close();openSheet()}
+    if(k==='resign'){close();if(gm==='online')onlineResign();else finish({res:UC==='w'?'0-1':'1-0',why:'Resigned'})}};
   function close(){el.className='pausev';el.innerHTML=''}
 }
 
@@ -1343,7 +1348,7 @@ function render(){
   if($('sheet').classList.contains('on'))renderSheet();
 }
 function go(v){view=v;document.querySelectorAll('[data-view]').forEach(e=>e.classList.toggle('hide',e.dataset.view!==v));
-  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.go===v?'page':'false'));if(v==='play'&&!over&&ucis.length>0)inGame=true;render();scrollTo(0,0)}
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.go===v?'page':'false'));syncInGame();render();scrollTo(0,0)}
 
 /* ---------- match report ---------- */
 function openReport(){
