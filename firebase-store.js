@@ -1,7 +1,7 @@
 // Saves Chess Coach progress to Firestore: users/{uid}/data/{profile|stats|game}
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithPopup, linkWithRedirect, signInWithRedirect, getRedirectResult, signOut, signInWithCredential } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, collection, onSnapshot, runTransaction, updateDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const done = p => { window.ccStoreP = p; dispatchEvent(new Event("ccstore")); };
@@ -43,6 +43,44 @@ if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "PASTE_ME") {
       throw e;
     }
   }
+
+  // ---- Friend games: games/{id} = { host, guest, hostColor, tc, moves[], clock{w,b}, status, res, why, names, avs }
+  const gref = id => doc(db, "games", id);
+  window.ccOnline = {
+    uid: () => auth.currentUser && auth.currentUser.uid,
+    async create({ tc, color, name, av }) {
+      const r = doc(collection(db, "games")), uid = auth.currentUser.uid;
+      await setDoc(r, { host: uid, guest: null, hostColor: color, tc, moves: [], clock: null, status: "waiting", res: null, why: null,
+        names: { [uid]: name }, avs: { [uid]: av }, created: Date.now(), updated: Date.now() });
+      return r.id;
+    },
+    async join(id, { name, av }) {
+      const uid = auth.currentUser.uid;
+      return runTransaction(db, async t => {
+        const s = await t.get(gref(id)); if (!s.exists()) throw new Error("missing");
+        const g = s.data();
+        if (g.host === uid || g.guest === uid) return g;
+        if (g.guest) throw new Error("full");
+        t.update(gref(id), { guest: uid, status: "active", [`names.${uid}`]: name, [`avs.${uid}`]: av, updated: Date.now() });
+        return { ...g, guest: uid, status: "active" };
+      });
+    },
+    watch(id, cb) { return onSnapshot(gref(id), s => { if (s.exists()) cb(s.data()); }); },
+    async move(id, ply, u, clock) {
+      return runTransaction(db, async t => {
+        const s = await t.get(gref(id)); const g = s.data();
+        if (!g || g.status === "over" || g.moves.length !== ply) return false;
+        t.update(gref(id), { moves: [...g.moves, u], clock, updated: Date.now() }); return true;
+      });
+    },
+    async finish(id, res, why) {
+      return runTransaction(db, async t => {
+        const s = await t.get(gref(id)); const g = s.data();
+        if (!g || g.status === "over") return;
+        t.update(gref(id), { status: "over", res, why, updated: Date.now() });
+      });
+    }
+  };
   done(new Promise(resolve => {
     let first = true;
     onAuthStateChanged(auth, async u => {
