@@ -2,7 +2,9 @@
 // These values identify the project and are safe to be public; the Firestore rules protect each player's data.
 export const firebaseConfig = {
   apiKey: "AIzaSyApsAkJF5aelVxx90trlGOClOHhTNGw3k4",
-  authDomain: "chess-coach-56bbd.firebaseapp.com",
+  // Sign-in runs through this site's own address (Vercel forwards /__/auth to Firebase),
+  // so Google login works inside the Home Screen app and on browsers that block third-party storage.
+  authDomain: /\.vercel\.app$/.test(location.hostname) ? location.hostname : "chess-coach-56bbd.firebaseapp.com",
   projectId: "chess-coach-56bbd",
   storageBucket: "chess-coach-56bbd.firebasestorage.app",
   messagingSenderId: "222615879217",

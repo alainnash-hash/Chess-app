@@ -649,7 +649,7 @@ function renderGate(){gateSync()}
 function editName(){gateForce=true;gateOpen=true;const el=document.getElementById('gate');el.dataset.mode='';el.classList.remove('closing');el.classList.add('on');gateSync()}
 addEventListener('ccaccount',()=>gateSync());
 addEventListener('DOMContentLoaded',()=>gateSync());addEventListener('load',()=>gateSync());
-setTimeout(()=>{if(gateMode()==='wait'){gateTimer='out';ccLoaded=true;gateSync()}},9000);
+setTimeout(()=>{if(gateMode()==='wait'){gateTimer='out';ccLoaded=true;gateSync()}},4500);
 /* ---- badges view ---- */
 const BCOL=['#ff2e88','#c8ff2e','#ffe600','#12d6f2'];
 function bProg(k){const p=P;switch(k){
