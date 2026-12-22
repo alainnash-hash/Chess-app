@@ -1,14 +1,15 @@
-// Offline support: serve the app shell from cache, update it in the background.
-const CACHE = "chess-coach-v1";
+// Offline support: always try the network first so updates show up straight away,
+// and fall back to the cached copy when there is no connection.
+const CACHE = "chess-coach-v10";
 const SHELL = ["./", "index.html", "firebase-store.js", "firebase-config.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(e.request);
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
-    return hit || net;
-  }));
+  e.respondWith(
+    fetch(e.request)
+      .then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return r; })
+      .catch(() => caches.match(e.request).then(hit => hit || caches.match("index.html")))
+  );
 });
