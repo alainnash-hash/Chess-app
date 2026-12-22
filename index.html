@@ -2418,5 +2418,8 @@ body.ingame .gmenu:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(
   @keyframes qOut{to{opacity:0;transform:scale(1.15)}}
 }
 .home.pre{visibility:hidden}
+/* keep the board clear: your portrait stays inside its own card, board always on top */
+html body #pbot .port{height:calc(100% + 2px);width:74px;bottom:-1px;background-position:center top;background-size:cover}
+html body .brow{position:relative;z-index:3}
 </style>
 </body></html>
