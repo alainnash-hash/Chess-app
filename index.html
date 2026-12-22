@@ -877,6 +877,13 @@ function viewIn(v){
     const from=first?{opacity:0,scale:'.7',translate:'0 -20px'}:lab?{opacity:0,translate:'-60px 0'}:{opacity:0,translate:(i%2?'-':'')+'70px 0'};
     k.animate([from,{opacity:1,scale:'1',translate:'0 0'}],{duration:first?480:420,delay:Math.min(i,12)*55,easing:'cubic-bezier(.2,1.35,.4,1)',fill:'backwards'})});
 }
+/* update a player bar without recreating the portrait (stops the avatar flicker on every move) */
+function setProw(el,html){
+  if(el._h===html)return;el._h=html;
+  const i=html.indexOf('</i>'),port=html.slice(0,i+4),rest=html.slice(i+4),cur=el.querySelector(':scope>.port');
+  if(cur&&el._p===port){while(cur.nextSibling)cur.nextSibling.remove();cur.insertAdjacentHTML('afterend',rest)}
+  else{el.innerHTML=html;el._p=port}
+}
 
 
 const PV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -1388,7 +1395,7 @@ function renderEval(){
 }
 function renderPlay(){
   renderBoard();renderEval();
-  $('ptop').innerHTML=prow(false);$('pbot').innerHTML=prow(true);if(CK)ckTick();
+  setProw($('ptop'),prow(false));setProw($('pbot'),prow(true));if(CK)ckTick();
   const c=card||{k:'info',h:busy?(G.turn===UC?'Thinking…':(gm==='online'&&ON&&ON.opp?ON.opp.name:BOTS[gl].n)+(gm==='online'?' is thinking…':' is thinking…')):G.turn===UC?'Your move':'Waiting…',p:''};
   cardEl.className='coach t '+(CARDC[c.k]||'cream');
   const head=CL[c.k]?`<h3><i>${CL[c.k][1]}</i>${CL[c.k][0]}${c.sub?`<em>${c.sub}</em>`:''}</h3>`:`<h3>${c.h}</h3>`;
