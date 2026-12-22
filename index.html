@@ -201,6 +201,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
   <p id="sync" style="color:var(--mute);font-size:14px;margin:18px 6px 0;text-align:center">Saved on this device</p>
   <button class="btn hide" id="sout" style="margin:14px 4px 0;width:calc(100% - 8px)">Log out</button>
   <button class="btn" id="rst" style="margin:22px 4px 0;width:calc(100% - 8px)">Reset progress</button>
+  <p class="credits" style="color:var(--mute);font-size:12px;line-height:1.5;margin:22px 8px 8px;text-align:center">Music: Zane Little and MintoDog (public domain), &ldquo;Showtime!&rdquo; by Jens Vide, &ldquo;Jazz Solo Game Over&rdquo; by Zander Noriega (CC BY 3.0). Sound effects: SFX Kit by Wyzowl and Kenney (public domain).</p>
 </div>
 
 <!-- ================= BADGES ================= -->
@@ -359,7 +360,7 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
 
 <script>
 {
-/* ---------- audio: procedural music + sound effects (no recorded assets) ---------- */
+/* ---------- audio: recorded sound effects (CC0: Wyzowl SFX Kit, Kenney) + recorded music per screen ---------- */
 const AU={ctx:null,master:null,mus:null,sfx:null,on:true,music:true,timer:0,step:0,next:0,intensity:0,noiseBuf:null};
 function auInit(){
   if(AU.ctx){if(AU.ctx.state==='suspended')AU.ctx.resume();return}
@@ -367,9 +368,10 @@ function auInit(){
     const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
     const c=AU.ctx=new C();
     AU.master=c.createGain();AU.master.gain.value=.9;AU.master.connect(c.destination);
-    AU.mus=c.createGain();AU.mus.gain.value=AU.music?.16:0;AU.mus.connect(AU.master);
+    AU.mus=c.createGain();AU.mus.gain.value=AU.music?.42:0;AU.mus.connect(AU.master);
     AU.sfx=c.createGain();AU.sfx.gain.value=AU.on?.55:0;AU.sfx.connect(AU.master);
     const n=c.createBuffer(1,c.sampleRate,c.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;AU.noiseBuf=n;
+    sfxDecode();
     if(AU.music)musStart();
   }catch(e){}
 }
@@ -387,9 +389,22 @@ function noise(dest,{t=0,dur=.1,vol=.3,hp=1000,lp=null,sweep=null}){
   g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);
   s.connect(f).connect(g).connect(dest);s.start(t0);s.stop(t0+dur+.05);
 }
-/* sound effects */
+/* sound effects: recorded samples, procedural beeps only as a fallback while they load */
+const SFX_VOL={tap:.5,move:.95,cap:.9,check:.55,good:.6,bad:.6,whoosh:.45,slam:.7,win:.7,lose:.7,riser:.55,reveal:.7,ssr:.8};
+const SFX_RAW={},SFX_BUF={},SFX_LAST={};
+function sfxStop(k){const s=SFX_LAST[k];if(!s)return;try{const g=AU.ctx.currentTime;s.stop(g+.06)}catch(e){}SFX_LAST[k]=null}
+Object.keys(SFX_VOL).forEach(k=>{try{fetch('sfx/'+k+'.mp3').then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b){SFX_RAW[k]=b;sfxDecode()}}).catch(()=>{})}catch(e){}});
+function sfxDecode(){const c=AU.ctx;if(!c)return;for(const k in SFX_RAW){const b=SFX_RAW[k];delete SFX_RAW[k];
+  try{const p=c.decodeAudioData(b,d=>{SFX_BUF[k]=d},()=>{});if(p&&p.then)p.then(d=>{SFX_BUF[k]=d}).catch(()=>{})}catch(e){}}}
 function sfx(k){
-  if(!AU.ctx||!AU.on)return;const D=AU.sfx;
+  if(!AU.ctx||!AU.on)return;const D=AU.sfx,B=SFX_BUF[k];
+  if(B){const c=AU.ctx,s=c.createBufferSource(),g=c.createGain();s.buffer=B;
+    if(k==='move'||k==='cap')s.playbackRate.value=.97+Math.random()*.06; // tiny variation so repeated moves don't sound robotic
+    g.gain.value=SFX_VOL[k];s.connect(g).connect(D);s.start();SFX_LAST[k]=s;return}
+  sfxSynth(k);
+}
+function sfxSynth(k){
+  const D=AU.sfx;
   switch(k){
     case'move':tone(D,{f:520,f2:300,dur:.07,type:'triangle',vol:.35});noise(D,{dur:.03,vol:.12,hp:3000});break;
     case'cap':tone(D,{f:180,f2:60,dur:.16,type:'square',vol:.25,lp:900});noise(D,{dur:.12,vol:.25,hp:600});break;
@@ -406,31 +421,61 @@ function sfx(k){
     case'ssr':[72,76,79,84,88,91,96].forEach((m,i)=>tone(D,{f:hz(m),t:i*.07,dur:.6,type:'square',vol:.1,lp:5000}));tone(D,{f:hz(36),dur:1.2,type:'sine',vol:.5});break;
   }
 }
-/* music: 4-bar loop, Am - F - C - G, two layers by intensity */
-const PROG=[[57,60,64],[53,57,60],[48,52,55],[55,59,62]],BASS=[45,41,36,43];
-const ARP=[0,2,1,2,0,2,1,2];
-function musTick(){
-  const c=AU.ctx;if(!c)return;const spb=60/94/2;// eighth notes
-  while(AU.next<c.currentTime+.15){
-    const s=AU.step,bar=(s>>3)%4,e=s%8,t=AU.next-c.currentTime,M=AU.mus,hi=AU.intensity;
-    const ch=PROG[bar];
-    if(e===0){ch.forEach(m=>tone(M,{f:hz(m),t,dur:spb*7.5,type:'sawtooth',vol:.05,a:.08,lp:900}))}
-    if(e%4===0)tone(M,{f:hz(BASS[bar]-12),t,dur:spb*1.8,type:'triangle',vol:.35});
-    if(e===3||e===6)tone(M,{f:hz(BASS[bar]),t,dur:spb*.8,type:'triangle',vol:.18});
-    if(hi){
-      if(e===0||e===5)tone(M,{f:150,f2:45,t,dur:.18,type:'sine',vol:.55});
-      if(e===2||e===6)noise(M,{t,dur:.12,vol:.18,hp:1500});
-      noise(M,{t,dur:.03,vol:e%2?.05:.08,hp:7000});
-      tone(M,{f:hz(ch[ARP[e]]+12),t,dur:spb*.9,type:'square',vol:.05,lp:2600});
-    }else if(e%2===0){tone(M,{f:hz(ch[ARP[e]]+12),t,dur:spb*1.6,type:'triangle',vol:.07})}
-    AU.step++;AU.next+=spb;
-  }
+/* music: recorded tracks per screen (CC0 Zane Little / MintoDog, CC BY Jens Vide / Zander Noriega)
+   home -> menus, queue -> finding a match + VS, match -> playing, lowtime -> your clock under 30s,
+   summon -> summon screen, win / loss -> the match report */
+const MUS={el:{},g:{},cur:'',want:'',unlocked:false,timer:0};
+const MUS_VOL={home:.8,queue:.85,match:.6,lowtime:.75,summon:.8,win:.85,loss:.85};
+function musEl(k){
+  if(MUS.el[k])return MUS.el[k];
+  const a=new Audio('music/'+k+'.mp3');a.loop=true;a.preload='none';a.crossOrigin='anonymous';
+  MUS.el[k]=a;
+  try{const c=AU.ctx,src=c.createMediaElementSource(a),g=c.createGain();g.gain.value=0;src.connect(g).connect(AU.mus);MUS.g[k]=g}catch(e){}
+  return a;
 }
-function musStart(){if(!AU.ctx||AU.timer)return;AU.next=AU.ctx.currentTime+.1;AU.timer=setInterval(musTick,40)}
-function musStop(){clearInterval(AU.timer);AU.timer=0}
-function setMusic(on){AU.music=on;if(AU.mus)AU.mus.gain.value=on?.16:0;if(on)musStart();else musStop()}
+// iOS only lets an audio element start inside a tap: touch each one once during the first tap
+function musUnlock(){
+  if(MUS.unlocked||!AU.ctx)return;MUS.unlocked=true;
+  Object.keys(MUS_VOL).forEach(k=>{const a=musEl(k);a.muted=true;const p=a.play();if(p&&p.then)p.then(()=>{a.pause();a.muted=false}).catch(()=>{a.muted=false});else{a.pause();a.muted=false}});
+}
+function musFade(k,to,sec){
+  const g=MUS.g[k],c=AU.ctx;if(!g||!c)return;const t=c.currentTime;
+  g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(g.gain.value,t);g.gain.linearRampToValueAtTime(to,t+sec);
+}
+function musPlay(k){
+  if(k===MUS.cur)return;
+  const old=MUS.cur;MUS.cur=k;
+  if(old){const o=musEl(old);musFade(old,0,k==='win'||k==='loss'?.4:1.1);setTimeout(()=>{if(MUS.cur!==old)o.pause()},1300)}
+  if(!k)return;
+  const a=musEl(k);
+  // same song speeding up: keep the place in the tune when the clock gets low (and back)
+  if(old==='match'&&k==='lowtime')a.currentTime=(musEl('match').currentTime/1.15)%(a.duration||1e9);
+  else if(old==='lowtime'&&k==='match')a.currentTime=(musEl('lowtime').currentTime*1.15)%(a.duration||1e9);
+  else if(k==='win'||k==='loss'||k==='queue')a.currentTime=0;
+  const p=a.play();if(p&&p.catch)p.catch(()=>{});
+  musFade(k,MUS_VOL[k],k==='lowtime'||old==='lowtime'?.6:1.1);
+}
+function musPick(){
+  try{
+    if(typeof gateOpen!=='undefined'&&gateOpen)return'home';
+    const q=document.getElementById('queue'),vs=document.getElementById('vs'),rp=document.getElementById('report');
+    if(q&&q.classList.contains('on')||vs&&vs.classList.contains('on'))return'queue';
+    if(rp&&rp.classList.contains('on')&&report)return report.won?'win':report.draw?'home':'loss';
+    if(view==='summon')return'summon';
+    if(view==='play'&&!over&&document.body.classList.contains('ingame')){
+      if(CK&&CK[UC]!=null){const left=CK[UC]-(CK.run===UC&&CK.last?Date.now()-CK.last:0);if(left<=30000)return'lowtime'}
+      return'match';
+    }
+    return'home';
+  }catch(e){return'home'}
+}
+function musTick(){if(!AU.ctx||!AU.music)return;musPlay(musPick())}
+function musStart(){if(!AU.ctx)return;musUnlock();if(!MUS.timer)MUS.timer=setInterval(musTick,400);musTick()}
+function musStop(){clearInterval(MUS.timer);MUS.timer=0;if(MUS.cur){const k=MUS.cur;musFade(k,0,.4);setTimeout(()=>{if(!AU.music&&MUS.el[k])MUS.el[k].pause()},500)}MUS.cur=''}
+function setMusic(on){AU.music=on;if(AU.mus)AU.mus.gain.value=on?.42:0;if(on)musStart();else musStop()}
 function setSfx(on){AU.on=on;if(AU.sfx)AU.sfx.gain.value=on?.55:0}
-document.addEventListener('visibilitychange',()=>{if(!AU.ctx)return;if(document.hidden)AU.ctx.suspend();else AU.ctx.resume()});
+document.addEventListener('visibilitychange',()=>{if(!AU.ctx)return;if(document.hidden){AU.ctx.suspend();if(MUS.cur&&MUS.el[MUS.cur])MUS.el[MUS.cur].pause()}else{AU.ctx.resume();if(MUS.cur&&AU.music&&MUS.el[MUS.cur]){const p=MUS.el[MUS.cur].play();if(p&&p.catch)p.catch(()=>{})}}});
+window.__mus={state:()=>({cur:MUS.cur,pick:musPick(),ck:!!CK}),low:ms=>{if(CK){CK[UC]=ms;CK.last=Date.now()}}};
 
 /* ===== characters, shouts, VS, summon ===== */
 const CH={
@@ -485,8 +530,8 @@ function showVS(done){
     <div class="vstats"><span>${gm==='online'?'FRIEND MATCH':S.mode==='ranked'?'RANKED':'PRACTICE'}</span><span>${gm==='online'?({off:'No clock','10':'10 min','5':'5 min','3+2':'3 | 2'}[ON&&ON.tc]||tc):tc}</span><span>YOU ${gm==='online'?(UC==='w'?'WHITE':'BLACK'):UCtxt()}</span>${gm==='online'?'':`<span>RECORD ${w}W ${l}L${d?` ${d}D`:''}</span>`}</div>
     <button class="vfight" type="button">FIGHT!</button></div>`;
   el.className='vs on';
-  sfx('riser');setTimeout(()=>sfx('whoosh'),300);
-  setTimeout(()=>{sfx('slam');sfx('cap');const s=el.querySelector('.vsb');if(s){s.classList.remove('hit');void s.offsetWidth;s.classList.add('hit')}},540);
+  setTimeout(()=>sfx('whoosh'),300);
+  setTimeout(()=>{sfx('slam');const s=el.querySelector('.vsb');if(s){s.classList.remove('hit');void s.offsetWidth;s.classList.add('hit')}},540);
   setTimeout(()=>sfx('tap'),1150);setTimeout(()=>sfx('tap'),1850);
   let fin=false,ready=false;setTimeout(()=>ready=true,900);
   const end=()=>{if(fin||!ready)return;fin=true;sfx('slam');el.classList.add('out');setTimeout(()=>{el.className='vs';el.innerHTML='';done()},360)};
@@ -515,16 +560,16 @@ function pull(){
   el.innerHTML=`<div class="rv-bg"></div><div class="rv-rays"></div>
     <div class="rv-orb"><b class="p-wp"></b><i class="shards">${Array.from({length:10},(_,i)=>`<s style="--a:${i*36+(i%2)*12}deg"></s>`).join('')}</i></div>
     <p class="rv-tap">TAP</p><div class="rv-flash"></div>`;
-  sfx('riser');setTimeout(()=>sfx('slam'),700);
+  sfx('riser');
   const pc=v=>{const b=el.querySelector('.rv-orb b');if(b)b.className='p-'+v};
-  if(c.r!=='R')setTimeout(()=>{el.classList.add('up1');pc('wn');sfx('good')},1250);
-  if(c.r==='SSR')setTimeout(()=>{el.classList.add('up2');pc('wq');sfx('ssr');const w=document.body;w.classList.remove('shake');void w.offsetWidth;w.classList.add('shake')},1900);
+  if(c.r!=='R')setTimeout(()=>{el.classList.add('up1');pc('wn');sfx('whoosh')},1250);
+  if(c.r==='SSR')setTimeout(()=>{el.classList.add('up2');pc('wq');sfx('whoosh');const w=document.body;w.classList.remove('shake');void w.offsetWidth;w.classList.add('shake')},1900);
   let done=false;const go=()=>{if(done)return;done=true;splash(x)};
   setTimeout(()=>{el.onclick=go},900);setTimeout(go,c.r==='SSR'?3400:2600);
 }
 function splash(x){
   const c=CH[x.k],el=document.getElementById('reveal'),own=P.own[x.k]||0;
-  el.classList.add('burst');sfx('slam');
+  el.classList.add('burst');sfxStop('riser');sfx(c.r==='SSR'?'ssr':'reveal');
   setTimeout(()=>{
     el.onclick=null;el.classList.remove('burst');el.className='reveal on splash2 r-'+c.r;
     el.style.setProperty('--cc',c.c);el.style.setProperty('--rc',RCOL[c.r]);
@@ -541,8 +586,6 @@ function splash(x){
       <q class="s2-q">${hEsc(linesOf(x.k).slice(-1)[0])}</q>
       <div class="sp-acts s2-acts"><button class="btn" id="spdone" type="button">Done</button><button class="btn pri" id="spagain" type="button" ${P.tok<50?'disabled':''}>Again ◆50</button></div>
       <div class="s2-flash" aria-hidden="true"></div>`;
-    if(c.r==='SSR')setTimeout(()=>sfx('ssr'),500);
-    setTimeout(()=>sfx('good'),700);
     el.querySelector('#spdone').onclick=()=>{el.className='reveal';el.innerHTML='';PULL=null;renderSummon();sfx('tap')};
     el.querySelector('#spagain').onclick=()=>{el.className='reveal';el.innerHTML='';pull()};
   },320);
@@ -929,7 +972,7 @@ function setProw(el,html){
 const EMO=new Set(['bastion-angry','bastion-celebrate','bastion-shocked','bastion-smug','cass-angry','cass-celebrate','cass-shocked','cass-smug','claire-angry','claire-celebrate','claire-shocked','claire-smug','kaiser-angry','kaiser-celebrate','kaiser-shocked','kaiser-smug','mitre-angry','mitre-celebrate','mitre-shocked','mitre-smug','nell-angry','nell-celebrate','nell-shocked','nell-smug','pip-angry','pip-celebrate','pip-shocked','pip-smug','sable-angry','sable-celebrate','sable-shocked','sable-smug','vexa-angry','vexa-celebrate','vexa-shocked','vexa-smug']);
 const eimg=(k,e)=>img(e&&EMO.has(k+'-'+e)?k+'-'+e:k);
 let ckCutT=0;
-function cutIn({side='me',k='pip',emo='',text='CHECK!',tag='',line='',tone='good',ms=1150}){
+function cutIn({side='me',k='pip',emo='',text='CHECK!',tag='',line='',tone='good',ms=1150,snd='',after=''}){
   let el=document.getElementById('ckcut');if(!el){el=document.createElement('div');el.id='ckcut';el.setAttribute('aria-live','assertive');document.body.appendChild(el)}
   el.className='ckcut '+side+' '+tone;
   el.innerHTML=`<div class="ck-band"><div class="ck-lines"></div>
@@ -938,17 +981,85 @@ function cutIn({side='me',k='pip',emo='',text='CHECK!',tag='',line='',tone='good
       ${tag?`<div class="ck-tag">${hEsc(tag)}</div>`:''}</div>
     ${line?`<div class="ck-say">${hEsc(line)}</div>`:''}`;
   void el.offsetWidth;el.classList.add('go');
-  sfx('whoosh');setTimeout(()=>sfx(tone==='bad'?'bad':'slam'),160);
+  sfx('whoosh');setTimeout(()=>sfx(snd||(tone==='bad'?'bad':'slam')),160);if(after)setTimeout(()=>sfx(after),520);
   clearTimeout(ckCutT);ckCutT=setTimeout(()=>{el.classList.add('out');ckCutT=setTimeout(()=>{el.className='ckcut';el.innerHTML=''},280)},ms);
 }
 const oppKey=()=>gm==='online'&&ON&&ON.opp&&CH[ON.opp.av]?ON.opp.av:BOTIMG[gl];
 const oppLine=f=>gm==='online'?'':(BOTL[gl]||{})[f]||'';
 function checkCut(mine){
-  if(mine)cutIn({side:'me',k:avKey(),emo:'smug',text:'CHECK!',tag:'Their king is under attack',line:(CH[avKey()]||CH.pip).chk,tone:'good'});
-  else cutIn({side:'them',k:oppKey(),emo:'smug',text:'CHECK!',tag:'Your king is under attack',line:oppLine('chk')||'Check!',tone:'bad'});
+  if(mine)cutIn({side:'me',k:avKey(),emo:'smug',text:'CHECK!',tag:'Their king is under attack',line:(CH[avKey()]||CH.pip).chk,tone:'good',snd:'check'});
+  else cutIn({side:'them',k:oppKey(),emo:'smug',text:'CHECK!',tag:'Your king is under attack',line:oppLine('chk')||'Check!',tone:'bad',snd:'check'});
 }
 window.__cc.check=checkCut;
 window.__cc.cut=cutIn;
+/* ---- report: beginner-friendly key moments with a mini board ---- */
+const PNAME={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight'};
+function sanH(s){
+  if(!s)return'';const t=s.replace(/[+#?!]+$/,'');
+  let out;
+  if(/^O-O-O/.test(t))out='castle queenside';else if(/^O-O/.test(t))out='castle kingside';
+  else{const m=t.match(/^([KQRBN])?([a-h]?[1-8]?)(x?)([a-h][1-8])(?:=([QRBN]))?/);if(!m)return s;
+    out=`${m[1]?PNAME[m[1]]:'pawn'} ${m[3]?'takes on':'to'} ${m[4]}`;if(m[5])out+=`, becomes a ${PNAME[m[5]]}`}
+  if(/#/.test(s))out+=', checkmate';else if(/\+/.test(s))out+=', check';
+  return out;
+}
+const SANRE=/(^|[^\w])(O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|[a-h]x[a-h][1-8](?:=[QRBN])?[+#]?)(?![\w])/g;
+const humanTxt=t=>String(t||'').replace(SANRE,(m0,pre,san)=>`${pre}<b class="sanw">${sanH(san)}</b>`);
+function fenArr(fen){const a=[];(fen||'').split(' ')[0].split('/').forEach(row=>{for(const ch of row){if(/\d/.test(ch))for(let i=0;i<+ch;i++)a.push('');else a.push(ch)}});return a.length===64?a:null}
+function miniBoard(fen,fl){
+  const A=fenArr(fen);if(!A)return'';let sq='',pc='';
+  for(let i=0;i<64;i++){let r=i>>3,c=i&7;const R=fl?7-r:r,C=fl?7-c:c,s=R*16+C,p=A[R*8+C];
+    sq+=`<div class="ms ${(r+c)%2?'d':'l'}" data-s="${s}">${c===0?`<span class="co r">${8-R}</span>`:''}${r===7?`<span class="co f">${'abcdefgh'[C]}</span>`:''}</div>`;
+    if(p){const w=p===p.toUpperCase();pc+=`<div class="pc p-${w?'w':'b'}${p.toLowerCase()}" data-s="${s}" style="transform:translate(${c*100}%,${r*100}%)"></div>`}}
+  return`<div class="mb" data-fl="${fl?1:0}"><div class="mb-sq">${sq}</div><div class="mb-pc">${pc}</div><svg class="mb-ar" viewBox="0 0 8 8" aria-hidden="true"></svg></div>`;
+}
+const vx=(s,fl)=>{let c=s&7,r=s>>4;if(fl){c=7-c;r=7-r}return[c,r]};
+function arrowSVG(f,t,fl,col){
+  const[a,b]=vx(f,fl),[c,d]=vx(t,fl),P=(x,y)=>`${x.toFixed(3)} ${y.toFixed(3)}`;
+  const dx=c-a,dy=d-b,knight=(Math.abs(dx)===1&&Math.abs(dy)===2)||(Math.abs(dx)===2&&Math.abs(dy)===1);
+  const pts=[[a+.5,b+.5]];if(knight){Math.abs(dy)===2?pts.push([a+.5,d+.5]):pts.push([c+.5,b+.5])}pts.push([c+.5,d+.5]);
+  // last segment direction for the head
+  const[p1,p2]=[pts[pts.length-2],pts[pts.length-1]],L=Math.hypot(p2[0]-p1[0],p2[1]-p1[1])||1,ux=(p2[0]-p1[0])/L,uy=(p2[1]-p1[1])/L,px=-uy,py=ux;
+  const tip=[p2[0]-ux*.08,p2[1]-uy*.08],base=[tip[0]-ux*.42,tip[1]-uy*.42],hw=.3;
+  const s0=pts[0],f0=pts[1],L0=Math.hypot(f0[0]-s0[0],f0[1]-s0[1])||1;
+  const start=[s0[0]+(f0[0]-s0[0])/L0*.22,s0[1]+(f0[1]-s0[1])/L0*.22];
+  const line=[start,...pts.slice(1,-1),base];
+  const d1='M'+line.map(p=>P(...p)).join(' L');
+  const head=`M${P(...tip)} L${P(base[0]+px*hw,base[1]+py*hw)} L${P(base[0]-px*hw,base[1]-py*hw)} Z`;
+  let len=0;for(let i=1;i<line.length;i++)len+=Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]);
+  return`<g class="arw" style="--len:${len.toFixed(2)}">
+    <path d="${d1}" fill="none" stroke="#000" stroke-width=".34" stroke-linecap="round" stroke-linejoin="round" class="arw-l"/>
+    <path d="${head}" fill="#000" stroke="#000" stroke-width=".12" stroke-linejoin="round" class="arw-h"/>
+    <path d="${d1}" fill="none" stroke="${col}" stroke-width=".2" stroke-linecap="round" stroke-linejoin="round" class="arw-l"/>
+    <path d="${head}" fill="${col}" class="arw-h"/>
+    <circle cx="${s0[0]}" cy="${s0[1]}" r=".16" fill="${col}" stroke="#000" stroke-width=".06"/></g>`;
+}
+function kmShow(card,which){
+  const mb=card.querySelector('.mb');if(!mb)return;const fl=mb.dataset.fl==='1',d=card.dataset,f=+(which==='best'?d.bf:d.mf),t=+(which==='best'?d.bt:d.mt);
+  card.querySelectorAll('.km-tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===which));
+  card.querySelectorAll('.km-txt [data-v]').forEach(p=>p.classList.toggle('dim',p.dataset.v!==which));
+  mb.querySelectorAll('.ms').forEach(x=>x.classList.remove('from','to','best'));
+  mb.querySelectorAll('.pc').forEach(p=>{p.style.transition='none';const s=+p.dataset.s,[c,r]=vx(s,fl);p.style.transform=`translate(${c*100}%,${r*100}%)`;p.style.opacity=1;p.classList.remove('mv')});
+  if(f<0||t<0)return;
+  const col=which==='best'?'#c8ff2e':'#ff2e88';
+  mb.querySelector('.mb-ar').innerHTML=arrowSVG(f,t,fl,col);
+  const fs=mb.querySelector(`.ms[data-s="${f}"]`),ts=mb.querySelector(`.ms[data-s="${t}"]`);
+  if(fs)fs.classList.add('from');if(ts)ts.classList.add(which==='best'?'best':'to');
+  const p=mb.querySelector(`.pc[data-s="${f}"]`),cap=mb.querySelector(`.pc[data-s="${t}"]`);
+  if(p){void p.offsetWidth;setTimeout(()=>{const[c,r]=vx(t,fl);p.style.transition='transform .55s cubic-bezier(.3,.7,.3,1)';p.classList.add('mv');p.style.transform=`translate(${c*100}%,${r*100}%)`;
+    if(cap){cap.style.transition='opacity .3s .35s';cap.style.opacity=0}},450)}
+}
+function kmLegend(){return`<details class="km-leg"><summary>How to read moves</summary><p>Squares are named by column <b>a–h</b> (left to right from White's side) and row <b>1–8</b>. So <b>f5</b> is column f, row 5.</p><p>Letters are pieces: <b>K</b> king, <b>Q</b> queen, <b>R</b> rook, <b>B</b> bishop, <b>N</b> knight. No letter means a pawn.</p><p><b>x</b> means takes, <b>+</b> is check, <b>#</b> is checkmate, <b>O-O</b> is castling. So <b>Bxf5+</b> = bishop takes on f5, check.</p></details>`}
+function kmCard(m){
+  const c=CL[m.k]||CL.mistake,fl=UC==='b',hasB=m.bf>=0&&m.bt>=0&&m.bs;
+  return`<div class="km2 t cream" data-mf="${m.mf??-1}" data-mt="${m.mt??-1}" data-bf="${m.bf??-1}" data-bt="${m.bt??-1}">
+    <div class="kh"><i style="background:${c[2]}">${c[1]}</i><b>Move ${m.no}: ${sanH(m.san)}</b><code>${m.san}</code></div>
+    ${m.fen?`<div class="km-tabs"><button class="on" data-v="you" type="button">Your move</button>${hasB?'<button data-v="best" type="button">Better move</button>':''}</div>${miniBoard(m.fen,fl)}`:''}
+    <div class="km-txt"><p data-v="you">${humanTxt(m.a)}</p>${hasB?`<p data-v="best" class="dim"><b class="bt">Better:</b> ${humanTxt(m.b)}</p>`:m.b?`<p><b>Instead:</b> ${humanTxt(m.b)}</p>`:''}</div>
+    <div class="km-loss">Cost you ${(m.loss/100).toFixed(1)} pawns of advantage</div></div>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('.km-tabs button');if(!b)return;kmShow(b.closest('.km2'),b.dataset.v);sfx('tap')});
+new MutationObserver(()=>{const r=document.getElementById('report');if(r&&r.classList.contains('on'))r.querySelectorAll('.km2:not([data-done])').forEach(k=>{k.dataset.done=1;kmShow(k,'you')})}).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['class']});
 
 
 const PV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -1152,7 +1263,7 @@ const save=()=>{const s=snap();LS('chesscoach.game.r1',s);rsave('game',s)};
 /* ---------- sound ---------- */
 let ac=null;
 function unlock(){auInit();try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
-function beep(k){if(!sound)return;auInit();sfx({end:'lose',up:'win'}[k]||k)}
+function beep(k){if(!sound)return;auInit();sfx({end:'lose',up:'win',check:'move'}[k]||k)}
 
 /* ---------- helpers ---------- */
 function play(m,animate=true){const s=san(m,legal());make(m);ckMoved(opp(G.turn));sans.push(s);ucis.push(uci(m));keys.push(key());cls.push(null);rec.push(null);anim=animate?{f:m.f,t:m.t}:null;beep(inCheck(G.turn)?'check':m.c?'cap':'move');const rxk=animate?rxFor(m,opp(G.turn)):null;if(rxk)setTimeout(()=>{if(!over)react(...rxk)},90);else if(animate&&inCheck(G.turn))setTimeout(()=>{if(!over)checkCut(G.turn!==UC)},90)}
@@ -1263,7 +1374,7 @@ function summarize(st,score){
   const keys=errs.slice().sort((a,b)=>b.loss-a.loss).slice(0,3).sort((a,b)=>a.no-b.no).map(r=>{
     const what=r.cat?UONE[r.cat]:'You played this';
     const does=r.bcat?(r.bcat==='capture'&&r.bc?`wins a ${NAME[r.bc]}`:BDO[r.bcat]):'';
-    return{no:r.no,san:r.san,k:r.k,loss:r.loss,a:`${what}. ${r.why||''}`.trim(),b:r.best&&!(r.why||'').includes(r.best)?`${r.best}${does?`, which ${does}`:''}.`:''}});
+    return{no:r.no,san:r.san,k:r.k,loss:r.loss,fen:r.fen,mf:r.mf,mt:r.t,bf:r.bf,bt:r.bt,bs:r.bs,a:`${what}. ${r.why||''}`.trim(),b:r.best&&!(r.why||'').includes(r.best)?`${r.best}${does?`, which ${does}`:''}.`:''}});
   // pattern
   const pat=[];
   if(errs.length>=2){
@@ -1321,9 +1432,9 @@ function finish(st,quiet=false){
   saveAll();save();
   onlineFinished(st);report={st,won,draw,sm,delta,rated,revealRank,xpg:sm.n?xpg:0,nb,before,bot,tok};
   card={k:'end',h:draw?'Draw':won?'You won!':'You lost',p:st.why+(tok?` · +${tok} tokens`:'')};
-  beep(won?'up':'end');
+  if(quiet)beep(won?'up':'end');
   if(!quiet){render();const mate=st.why==='Checkmate';
-    if(mate)cutIn(won?{side:'me',k:avKey(),emo:'celebrate',text:'CHECKMATE!',tag:'You won the game',line:CH[avKey()].win,tone:'good',ms:1800}:{side:'them',k:oppKey(),emo:'celebrate',text:'CHECKMATE!',tag:'You lost the game',line:oppLine('win'),tone:'bad',ms:1800});else shout(won?(mate?'CHECK MATE!':'VICTORY!'):draw?'DRAW!':mate?'CHECK MATED':st.why==='Time out'?'TIME!':'DEFEAT',{who:won||draw?'me':'bot',c:won?'#c8ff2e':draw?'#12d6f2':'#ff2e88',sub:won?CH[avKey()].win:draw?'':BOTL[gl].win,s:won?'win':draw?'slam':'lose',ms:1900});
+    if(mate)cutIn(won?{side:'me',k:avKey(),emo:'celebrate',text:'CHECKMATE!',tag:'You won the game',line:CH[avKey()].win,tone:'good',ms:1800,snd:'slam',after:'win'}:{side:'them',k:oppKey(),emo:'celebrate',text:'CHECKMATE!',tag:'You lost the game',line:oppLine('win'),tone:'bad',ms:1800,snd:'slam',after:'lose'});else shout(won?(mate?'CHECK MATE!':'VICTORY!'):draw?'DRAW!':mate?'CHECK MATED':st.why==='Time out'?'TIME!':'DEFEAT',{who:won||draw?'me':'bot',c:won?'#c8ff2e':draw?'#12d6f2':'#ff2e88',sub:won?CH[avKey()].win:draw?'':BOTL[gl].win,s:won?'win':draw?'slam':'lose',ms:1900});
     setTimeout(openReport,2000)}
 }
 
@@ -1357,7 +1468,7 @@ function userMove(m,animate=true){
     const rev=judge(m,pre,preSan,us,rep,repSan);
     cls[cls.length-1]=rev.k;evalW=UC==='w'?us:-us;
     {const s=sans[sans.length-1];rec[rec.length-1]=null;const cat=mcat(m,s,no),bcat=pre.move&&rev.k!=='best'?mcat(pre.move,preSan,no):'';
-    rec[rec.length-1]={k:rev.k,loss:rev.loss,tag:rev.tag||null,best:rev.best||'',why:rev.why||'',san:s,no,ph,pc:lo(m.p),fl:m.fl||'',cat,bcat,bc:pre.move&&pre.move.c?lo(pre.move.c):'',ev:Math.max(-MATE,Math.min(MATE,us)),t:m.t,cap:!!m.c,chk:/[+#]/.test(s)}}
+    rec[rec.length-1]={k:rev.k,loss:rev.loss,tag:rev.tag||null,best:rev.best||'',why:rev.why||'',san:s,no,ph,pc:lo(m.p),fl:m.fl||'',cat,bcat,bc:pre.move&&pre.move.c?lo(pre.move.c):'',ev:Math.max(-MATE,Math.min(MATE,us)),t:m.t,cap:!!m.c,chk:/[+#]/.test(s),fen:pfen,mf:m.f,bf:pre.move?pre.move.f:-1,bt:pre.move?pre.move.t:-1,bs:preSan}}
     if((rev.k==='blunder'||rev.k==='mistake')&&pre.move){P.pz=(P.pz||[]).filter(x=>x.f!==pfen);P.pz.unshift({id:'m'+Date.now(),f:pfen,s:uci(pre.move),b:pre.score,mv:uci(m),ms:sans[sans.length-1],bn:preSan,k:rev.k,o:gl,box:0,due:today()});P.pz=P.pz.slice(0,60)}
     if(rev.k==='blunder'||rev.k==='mistake'){stats[rev.k==='blunder'?'bl':'mi']++;stats.tags[rev.tag]=(stats.tags[rev.tag]||0)+1;saveAll();if(gm==='practice')beep('bad')}
     lead();busy=false;anim=null;if(gm==='online')onlineSend(m);
@@ -1535,14 +1646,14 @@ function openReport(){
   const phs=Object.keys(PHN).filter(k=>sm.pa[k]!==null).map(k=>`<div class="ph"><span>${PHN[k]}</span><div class="bar"><i style="width:${sm.pa[k]}%"></i></div><em>${sm.pa[k]}%</em></div>`).join('');
   const nb=R.nb.map(k=>{const B=BADGES.find(x=>x[0]===k);return`<span class="pill">★ ${B[1]}</span>`}).join('');
   const lab=s=>`<div class="lab"><svg class="orn"></svg>${s}</div>`;
-  const keys=sm.keys.map(m=>`<div class="km t cream"><div class="kh"><i style="background:${CL[m.k][2]}">${CL[m.k][1]}</i><b>Move ${m.no} · ${m.san}</b><em>−${(m.loss/100).toFixed(1)}</em></div><p>${m.a}</p>${m.b?`<p><b>Instead:</b> ${m.b}</p>`:''}</div>`).join('');
+  const keys=sm.keys.map(kmCard).join('');const _old=sm.keys.map(m=>`<div class="km t cream"><div class="kh"><i style="background:${CL[m.k][2]}">${CL[m.k][1]}</i><b>Move ${m.no} · ${m.san}</b><em>−${(m.loss/100).toFixed(1)}</em></div><p>${m.a}</p>${m.b?`<p><b>Instead:</b> ${m.b}</p>`:''}</div>`).join('');
   $('rpb').innerHTML=`
     <div class="res t ${tc}"><small>${gm==='ranked'?'Ranked':'Practice'} · vs ${b.n} (${b.r})</small><h2>${R.won?'Victory':R.draw?'Draw':'Defeat'}</h2><p>${R.st.why} · ${sm.n} moves</p></div>
     <div class="duo"><div class="tile t cream"><div class="num">${sm.n?sm.acc+'%':'–'}</div><span>Accuracy</span></div>${rateTile}</div>
     ${sm.story?`<div class="stk"><div class="lst t cream story"><p>${sm.story}</p></div></div>`:''}
     ${sm.n>=6?`${lab('Your style')}<div class="stk"><div class="lst t sage sty"><div class="sh2"><h3>${S1[0]}</h3>${sm.trend?`<span>${sm.trend}</span>`:''}</div><p>${S1[1]}</p><p><b>Try:</b> ${sm.advice}</p></div></div>`:''}
     ${lab('Your moves')}<div class="cnt">${cnt}</div>
-    ${keys?`${lab('Key mistakes')}<div class="stk">${keys}</div>`:''}
+    ${keys?`${lab('Key mistakes')}${kmLegend()}<div class="stk">${keys}</div>`:''}
     ${sm.pat.length?`${lab(`Why ${sm.errs} slips`)}<div class="stk"><div class="lst t rust"><ul>${sm.pat.map(x=>`<li>${x}</li>`).join('')}</ul></div></div>`:''}
     ${lab('Did well')}<div class="stk"><div class="lst t sage"><ul>${sm.good.map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
     ${lab('Next game')}<div class="stk"><div class="lst t rose"><ul>${sm.focus.map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
@@ -2618,5 +2729,49 @@ html body .port.emo{background-size:cover!important;background-position:center t
 .ck-txt.long{font-size:min(11.5vw,46px);top:34px}.me .ck-txt.long{right:7%}.them .ck-txt.long{left:7%}
 .ck-txt.long{font-size:min(8.6vw,36px);top:40px}.me .ck-txt.long{right:12%}.them .ck-txt.long{left:12%}.me .ck-tag{right:13%}.them .ck-tag{left:13%}
 .me .ck-tag{right:16%}.them .ck-tag{left:16%}
+/* ===== report: key moments with mini boards ===== */
+.km2{display:grid;gap:10px;padding:14px!important}
+.km2 .kh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.km2 .kh i{display:grid;place-items:center;min-width:26px;height:26px;border:2px solid #000;color:#fff;font:400 15px Anton,Impact,sans-serif;font-style:normal}
+.km2 .kh b{font:400 20px/1.1 Anton,Impact,sans-serif;font-style:italic;text-transform:none}
+.km2 .kh b::first-letter{text-transform:uppercase}
+.km2 .kh code{margin-left:auto;padding:1px 6px;background:#000;color:#fff;font:700 13px ui-monospace,Menlo,monospace}
+.km-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.km-tabs button{min-height:40px;border:3px solid #000;background:#fff;color:#000;font:400 16px Anton,Impact,sans-serif;font-style:italic;cursor:pointer}
+.km-tabs button.on[data-v=you]{background:var(--pink);color:#fff}
+.km-tabs button.on[data-v=best]{background:var(--lime)}
+.mb{position:relative;width:min(100%,300px);aspect-ratio:1;justify-self:center;border:3px solid #000;box-shadow:4px 4px 0 #000}
+.mb-sq{position:absolute;inset:0;display:grid;grid-template-columns:repeat(8,1fr)}
+.ms{position:relative}.ms.l{background:#f4f2ea}.ms.d{background:#a8d22e}
+.ms.from{box-shadow:inset 0 0 0 3px #000;background-image:linear-gradient(#0002,#0002)}
+.ms.to{background:#ff8fbf}.ms.best{background:#e8ff8a}
+.ms .co{position:absolute;font:700 9px "Barlow Semi Condensed",sans-serif;color:#000a;pointer-events:none}
+.ms .co.r{left:2px;top:1px}.ms .co.f{right:2px;bottom:0}
+.mb-pc{position:absolute;inset:0}
+.mb-pc .pc.mv{z-index:3}
+.mb-ar{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none;filter:drop-shadow(1px 1px 0 #0006)}
+.km-txt p{margin:0 0 6px;font:500 15px/1.35 "Barlow Semi Condensed",sans-serif;transition:opacity .25s}
+.km-txt p.dim{opacity:.38}
+.km-txt .sanw{font-weight:800;background:#fff3;padding:0 2px}
+.km-txt .bt{color:#3a7d00}
+.km-loss{font:700 12px "Barlow Semi Condensed",sans-serif;color:#7a2a3a}
+.km-leg{margin:0 0 10px;padding:10px 14px;background:#fff;color:#000;border:3px solid #000;box-shadow:4px 4px 0 var(--lime)}
+.km-leg summary{cursor:pointer;font:400 17px Anton,Impact,sans-serif;font-style:italic}
+.km-leg p{margin:8px 0 0;font:500 14px/1.4 "Barlow Semi Condensed",sans-serif}
+.mb-ar{filter:drop-shadow(.04px .06px 0 #0006)}
+.mb-ar .arw{opacity:.92}
+@media (prefers-reduced-motion:no-preference){
+  .mb-ar .arw-l{stroke-dasharray:var(--len) 99;stroke-dashoffset:var(--len);animation:arwDraw .38s .05s cubic-bezier(.3,.7,.3,1) forwards}
+  .mb-ar .arw-h{opacity:0;transform-box:fill-box;transform-origin:center;animation:arwHead .22s .38s cubic-bezier(.2,1.6,.4,1) forwards}
+  @keyframes arwDraw{to{stroke-dashoffset:0}}
+  @keyframes arwHead{from{opacity:0;scale:.3}to{opacity:1;scale:1}}
+}
+
+/* ===== NO SIDEWAYS OVERFLOW =====
+   Entrance animations slide tiles in from off-screen. On iPhone, anything poking past the right edge
+   makes Safari zoom the whole page out (the shrunken Home screen after switching tabs). Clip it. */
+html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
+[data-view],#homev,.home{overflow-x:clip;max-width:100%}
+#rst{box-sizing:border-box}
 </style>
 </body></html>
