@@ -49,10 +49,19 @@ if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "PASTE_ME") {
   window.ccOnline = {
     uid: () => auth.currentUser && auth.currentUser.uid,
     async create({ tc, color, name, av }) {
-      const r = doc(collection(db, "games")), uid = auth.currentUser.uid;
-      await setDoc(r, { host: uid, guest: null, hostColor: color, tc, moves: [], clock: null, status: "waiting", res: null, why: null,
-        names: { [uid]: name }, avs: { [uid]: av }, created: Date.now(), updated: Date.now() });
-      return r.id;
+      // short match code the friend types in (no 0/O/1/I to avoid mix-ups)
+      const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", uid = auth.currentUser.uid;
+      for (let tries = 0; tries < 6; tries++) {
+        let code = ""; for (let i = 0; i < 6; i++) code += A[Math.floor(Math.random() * A.length)];
+        const ok = await runTransaction(db, async t => {
+          const s = await t.get(gref(code)); if (s.exists()) return false;
+          t.set(gref(code), { host: uid, guest: null, hostColor: color, tc, moves: [], clock: null, status: "waiting", res: null, why: null,
+            names: { [uid]: name }, avs: { [uid]: av }, created: Date.now(), updated: Date.now() });
+          return true;
+        });
+        if (ok) return code;
+      }
+      throw new Error("busy");
     },
     async join(id, { name, av }) {
       const uid = auth.currentUser.uid;
