@@ -884,6 +884,23 @@ function setProw(el,html){
   if(cur&&el._p===port){while(cur.nextSibling)cur.nextSibling.remove();cur.insertAdjacentHTML('afterend',rest)}
   else{el.innerHTML=html;el._p=port}
 }
+/* ---- CHECK cut-in: a quick diagonal banner with the character who gave check ---- */
+let ckCutT=0;
+function checkCut(mine){
+  let el=document.getElementById('ckcut');if(!el){el=document.createElement('div');el.id='ckcut';el.setAttribute('aria-live','assertive');document.body.appendChild(el)}
+  const k=mine?avKey():(gm==='online'&&ON&&ON.opp?ON.opp.av:BOTIMG[gl]);
+  const line=mine?(CH[avKey()]||CH.pip).chk:(gm==='online'?'Check!':BOTL[gl].chk);
+  el.className='ckcut '+(mine?'me':'them');
+  el.innerHTML=`<div class="ck-band"><div class="ck-lines"></div>
+      <div class="ck-who" style="background-image:url(${img(CH[k]||BOTIMG.includes(k)?k:'pip')})"></div>
+      <div class="ck-txt">${ransom('CHECK!')}</div>
+      <div class="ck-tag">${mine?'Their king is under attack':'Your king is under attack'}</div></div>
+    <div class="ck-say">${hEsc(line)}</div>`;
+  void el.offsetWidth;el.classList.add('go');
+  sfx('whoosh');setTimeout(()=>sfx('slam'),160);
+  clearTimeout(ckCutT);ckCutT=setTimeout(()=>{el.classList.add('out');ckCutT=setTimeout(()=>{el.className='ckcut';el.innerHTML=''},280)},1150);
+}
+window.__cc.check=checkCut;
 
 
 const PV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -1090,7 +1107,7 @@ function unlock(){auInit();try{ac=ac||new (window.AudioContext||window.webkitAud
 function beep(k){if(!sound)return;auInit();sfx({end:'lose',up:'win'}[k]||k)}
 
 /* ---------- helpers ---------- */
-function play(m,animate=true){const s=san(m,legal());make(m);ckMoved(opp(G.turn));sans.push(s);ucis.push(uci(m));keys.push(key());cls.push(null);rec.push(null);anim=animate?{f:m.f,t:m.t}:null;beep(inCheck(G.turn)?'check':m.c?'cap':'move');const rxk=animate?rxFor(m,opp(G.turn)):null;if(rxk)setTimeout(()=>{if(!over)react(...rxk)},90);else if(animate&&inCheck(G.turn))setTimeout(()=>{if(!over)shout('CHECK!',{c:G.turn!==UC?'#c8ff2e':'#ff2e88',s:'slam',ms:1000})},90)}
+function play(m,animate=true){const s=san(m,legal());make(m);ckMoved(opp(G.turn));sans.push(s);ucis.push(uci(m));keys.push(key());cls.push(null);rec.push(null);anim=animate?{f:m.f,t:m.t}:null;beep(inCheck(G.turn)?'check':m.c?'cap':'move');const rxk=animate?rxFor(m,opp(G.turn)):null;if(rxk)setTimeout(()=>{if(!over)react(...rxk)},90);else if(animate&&inCheck(G.turn))setTimeout(()=>{if(!over)checkCut(G.turn!==UC)},90)}
 function back(){unmake();sans.pop();ucis.pop();keys.pop();cls.pop();rec.pop();anim=null}
 function material(){
   const start={q:1,r:2,b:2,n:2,p:8},cnt={w:{q:0,r:0,b:0,n:0,p:0},b:{q:0,r:0,b:0,n:0,p:0}},mat={w:0,b:0};let np=0;
@@ -2428,5 +2445,40 @@ body.ingame .gmenu:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(
 /* keep the board clear: your portrait stays inside its own card, board always on top */
 html body #pbot .port{height:calc(100% + 2px);width:74px;bottom:-1px;background-position:center top;background-size:cover}
 html body .brow{position:relative;z-index:3}
+/* ===== CHECK CUT-IN ===== */
+.ckcut{position:fixed;inset:0;z-index:70;display:none;pointer-events:none;overflow:hidden}
+.ckcut.go{display:block}
+.ckcut{--ck:var(--lime);--ink2:#000}
+.ckcut.them{--ck:var(--pink)}
+.ck-band{position:absolute;left:-15%;right:-15%;top:38%;height:150px;transform:rotate(-9deg);background:radial-gradient(#ffffff1f 1.2px,transparent 1.5px) 0 0/8px 8px,#000;border-top:6px solid var(--ck);border-bottom:6px solid var(--ck);box-shadow:0 0 0 4px #fff,0 18px 0 4px #0008}
+.ck-lines{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 46px,#ffffff10 46px 50px);opacity:.9}
+.ck-who{position:absolute;bottom:-6px;width:128px;height:210px;background:center bottom/contain no-repeat;filter:drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff) drop-shadow(0 -3px 0 #fff) drop-shadow(5px 5px 0 #000);transform:rotate(9deg)}
+.me .ck-who{left:13%}.them .ck-who{right:13%}
+.ck-txt{position:absolute;top:26px;font:400 min(17vw,68px)/1 Anton,Impact,sans-serif;transform:rotate(9deg)}
+.me .ck-txt{right:15%}.them .ck-txt{left:15%}
+.ck-txt .rs{padding:.02em .08em 0}
+.ckcut .ck-txt .rs.r1{box-shadow:0 0 0 3px #000,0 0 0 6px var(--ck)}
+.them .ck-txt .rs.r2{background:#fff;color:var(--pink)}
+.me .ck-txt .rs.r2{background:var(--lime);color:#000}
+.ck-tag{position:absolute;bottom:14px;padding:3px 10px;background:var(--ck);color:#000;font:800 14px "Barlow Semi Condensed",sans-serif;transform:rotate(9deg) skew(-10deg)}
+.them .ck-tag{color:#fff}
+.me .ck-tag{right:19%}.them .ck-tag{left:19%}
+.ck-say{position:absolute;top:calc(38% + 190px);max-width:62%;padding:9px 14px;background:#fff;color:#000;border:3px solid #000;box-shadow:5px 5px 0 var(--ck);font:italic 700 17px/1.2 "Barlow Semi Condensed",sans-serif;transform:rotate(-3deg)}
+.me .ck-say{left:8%}.them .ck-say{right:8%}
+@media (prefers-reduced-motion:no-preference){
+  .ckcut.go .ck-band{animation:ckBand .32s cubic-bezier(.2,1.2,.4,1) both}
+  .ckcut.me.go .ck-band{--from:-120%}.ckcut.them.go .ck-band{--from:120%}
+  @keyframes ckBand{from{translate:var(--from) 0}}
+  .ckcut.go .ck-who{animation:ckWho .4s .1s cubic-bezier(.2,1.5,.4,1) both}
+  @keyframes ckWho{from{translate:0 70%;opacity:0}}
+  .ckcut.go .ck-txt .rs{animation:hmLet .28s cubic-bezier(.2,1.8,.4,1) both}
+  .ckcut.go .ck-txt .rs:nth-child(1){animation-delay:.16s}.ckcut.go .ck-txt .rs:nth-child(2){animation-delay:.21s}.ckcut.go .ck-txt .rs:nth-child(3){animation-delay:.26s}.ckcut.go .ck-txt .rs:nth-child(4){animation-delay:.31s}.ckcut.go .ck-txt .rs:nth-child(5){animation-delay:.36s}.ckcut.go .ck-txt .rs:nth-child(6){animation-delay:.41s}
+  .ckcut.go .ck-tag{animation:hmFade .25s .45s both}
+  .ckcut.go .ck-say{animation:ckSay .3s .4s cubic-bezier(.2,1.6,.4,1) both}
+  @keyframes ckSay{from{scale:.3;opacity:0}}
+  .ckcut.out .ck-band,.ckcut.out .ck-say{animation:ckOut .28s ease-in both}
+  .ckcut.me.out .ck-band{--to:120%}.ckcut.them.out .ck-band{--to:-120%}
+  @keyframes ckOut{to{translate:var(--to,0) 0;opacity:0}}
+}
 </style>
 </body></html>
