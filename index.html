@@ -244,6 +244,8 @@ button:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
   <div class="daily t rose" id="daily"></div>
   <div class="lab"><svg class="orn"></svg>Your mistakes</div>
   <div class="rows" id="mine"></div>
+  <div class="lab"><svg class="orn"></svg>Finish the win</div>
+  <div class="rows" id="drill"></div>
   <div class="lab"><svg class="orn"></svg>Themes</div>
   <div class="rows" id="themes"></div>
   <div class="lab"><svg class="orn"></svg>Mistake patterns</div>
@@ -803,7 +805,7 @@ function onlineWatch(gid){
 }
 function onlineBegin(g){
   const t=TC[g.tc];reset();CK=t?{w:t[0]*1000,b:t[0]*1000,inc:t[1]*1000,run:null,last:0}:null;
-  sans=[];ucis=[];keys=[key()];cls=[];rec=[];evalW=0;tbs=0;maxLead=0;gm='online';gl=1;UC=ON.color;flipped=UC==='b';
+  sans=[];ucis=[];keys=[key()];cls=[];rec=[];evalW=0;tbs=0;maxLead=0;fen0='';drill=false;gm='online';gl=1;UC=ON.color;flipped=UC==='b';
   over=null;pending=null;reveal=false;sel=-1;targets=[];hint=null;anim=null;report=null;busy=false;
   card={k:'info',h:'Friend match',p:UC==='w'?'You move first.':ON.opp.name+' moves first.'};AU.intensity=1;save();go('play');setInGame(true);render();
 }
@@ -914,7 +916,7 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-h]');if(!t||!t.closest('#homev'))return;unlock();sfx('tap');const a=t.dataset.h;
   if(a==='daily'){go('learn');pzOpen(dailySet(),'daily')}
   else if(a==='friend')friendMenu();
-  else if(a==='last'){if(report)openReport();else go('rank')}
+  else if(a==='last'){if(report)openReport();else if(MATCHES[0])openReport({...MATCHES[0]});else go('rank')}
   else if(a==='summon')go('summon');
 });
 let QT=[];
@@ -1060,6 +1062,74 @@ function kmCard(m){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('.km-tabs button');if(!b)return;kmShow(b.closest('.km2'),b.dataset.v);sfx('tap')});
 new MutationObserver(()=>{const r=document.getElementById('report');if(r&&r.classList.contains('on'))r.querySelectorAll('.km2:not([data-done])').forEach(k=>{k.dataset.done=1;kmShow(k,'you')})}).observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['class']});
+
+/* ===== SAVED MATCHES · ADVANTAGE GRAPH · FINISH THE WIN ===== */
+const MATCH_MAX=20;
+function saveMatch(R,mid,score){
+  const L=rec.filter(Boolean);
+  // best spot to practice converting: your move in a clearly winning position you didn't finish
+  let win=null;
+  if(score<1){const c=L.filter(r=>r.fen&&typeof r.ev==='number'&&r.ev+(r.loss||0)>=300&&r.ev+(r.loss||0)<4000);
+    if(c.length){const b=c.reduce((a,r)=>(r.ev+(r.loss||0))>(a.ev+(a.loss||0))?r:a);win={fen:b.fen,ev:Math.round(b.ev+(b.loss||0)),no:b.no}}}
+  const m={id:mid,d:Date.now(),gm,drill,drillName:R.drillName||'',fen0,UC,st:{res:R.st.res,why:R.st.why},won:R.won,draw:R.draw,sm:R.sm,delta:R.delta,rated:R.rated,
+    xpg:R.xpg,nb:[],before:R.before,bot:{n:R.bot.n,r:R.bot.r,pc:R.bot.pc,c:R.bot.c},tok:R.tok,ucis:ucis.slice(),
+    evs:L.map(r=>[r.no,Math.round(Math.max(-MATE,Math.min(MATE,r.ev||0)))]),win};
+  Object.assign(R,{id:mid,d:m.d,gm,drill,fen0,evs:m.evs,win});
+  MATCHES=[m,...MATCHES.filter(x=>x.id!==mid)].slice(0,MATCH_MAX);
+  LS('chesscoach.matches.r1',MATCHES);rsave('matches',MATCHES);
+}
+function mergeMatches(rm){
+  if(!Array.isArray(rm))return;const by={};for(const x of[...MATCHES,...rm])if(x&&x.id&&x.sm)by[x.id]=x;
+  MATCHES=Object.values(by).sort((a,b)=>b.d-a.d).slice(0,MATCH_MAX);LS('chesscoach.matches.r1',MATCHES);
+  if(rm.length!==MATCHES.length)rsave('matches',MATCHES);
+}
+function evTxt(v){return Math.abs(v)>=MATE/2?(v>0?'Mate':'−Mate'):(v>=0?'+':'−')+(Math.abs(v)/100).toFixed(1)}
+function advGraph(R){
+  const E=R.evs;if(!Array.isArray(E)||E.length<3)return'';
+  const W=320,H=132,T=14,B=H-20,mid=(T+B)/2,amp=(B-T)/2,y=v=>mid-amp*Math.tanh(v/450),n=E.length,x=i=>8+(W-16)*(n===1?0:i/(n-1));
+  const pts=E.map((e,i)=>[x(i),y(e[1])]),line=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(''),
+    area=`M${pts[0][0].toFixed(1)} ${mid}`+pts.map(p=>`L${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('')+`L${pts[n-1][0].toFixed(1)} ${mid}Z`;
+  let mi=0;E.forEach((e,i)=>{if(e[1]>E[mi][1])mi=i});
+  let di=-1,dd=0;for(let i=Math.max(1,mi+1);i<n;i++){const d=E[i-1][1]-E[i][1];if(d>dd){dd=d;di=i}}
+  if(mi===0&&E[0][1]<150)di=-1;
+  const lead=E[mi][1]>=150,slip=di>0&&dd>=200;
+  const mk=(i,c,t,up)=>{const [px,py]=pts[i],tx=Math.max(34,Math.min(W-34,px)),ty=up?Math.max(10,py-10):Math.min(H-6,py+18);
+    return`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${c}" stroke="#000" stroke-width="2"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" class="ag-t" fill="${c}">${t}</text>`};
+  const id='ag'+(R.id||'x').replace(/\W/g,'');
+  const cap=[lead?`Your biggest lead was <b>${evTxt(E[mi][1])}</b> on move ${E[mi][0]}.`:'You were never clearly ahead in this game.',
+    slip?`The biggest swing came on move ${E[di][0]}: ${evTxt(-dd)} in one move.`:'',
+    R.win&&!R.won&&!R.drill?'Practice finishing it from that spot in Train → Finish the win.':''].filter(Boolean).join(' ');
+  return`<div class="lab"><svg class="orn"></svg>Advantage</div><div class="agw pnl"><div class="ag-k"><span class="u">▲ You ahead</span><span class="d">▼ Bot ahead</span></div><svg class="ag" viewBox="0 0 ${W} ${H}" role="img" aria-label="${cap.replace(/<[^>]+>/g,'')}">
+    <defs><clipPath id="${id}u"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="${id}d"><rect x="0" y="${mid}" width="${W}" height="${H-mid}"/></clipPath></defs>
+    
+    <path d="${area}" fill="#c8ff2e" clip-path="url(#${id}u)" opacity=".9"/><path d="${area}" fill="#ff2e88" clip-path="url(#${id}d)" opacity=".9"/>
+    <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#fff" stroke-width="1" stroke-dasharray="3 4" opacity=".5"/>
+    <path d="${line}" fill="none" stroke="#000" stroke-width="4" stroke-linejoin="round"/><path d="${line}" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+    ${lead?mk(mi,'#c8ff2e',`${evTxt(E[mi][1])} · move ${E[mi][0]}`,true):''}${slip&&di!==mi?mk(di,'#ff2e88',`slipped · move ${E[di][0]}`,false):''}
+    <text x="8" y="${H-4}" class="ag-a">MOVE ${E[0][0]}</text><text x="${W-8}" y="${H-4}" text-anchor="end" class="ag-a">MOVE ${E[n-1][0]}</text></svg><p class="ag-c">${cap}</p></div>`;
+}
+const DRILLS=[
+  {n:'Extra rook',d:'Rook and pawns vs pawns. Push a pawn or checkmate.',f:'6k1/5pp1/7p/8/8/7P/5PP1/3R2K1 w - - 0 1'},
+  {n:'Extra knight',d:'Middlegame, a full piece up. Trade down and win.',f:'r2q1rk1/ppp2ppp/2n5/3p4/3P4/2N2N2/PPP2PPP/R2Q1RK1 w - - 0 1'},
+  {n:'Extra queen',d:'Huge lead. Stay safe from back-rank tricks.',f:'6k1/5ppp/8/4r3/8/8/Q4PPP/4RK2 w - - 0 1'}];
+function drillGame(fen,name){
+  try{loadFEN(fen)}catch(e){return}
+  CK={w:180000,b:180000,inc:2000,run:null,last:0};sans=[];ucis=[];keys=[key()];cls=[];rec=[];evalW=0;tbs=0;maxLead=0;
+  gm='practice';gl=Math.max(0,Math.min(BOTS.length-1,+S.level||1));UC=G.turn;flipped=UC==='b';fen0=fen;drill=true;
+  over=null;pending=null;reveal=false;sel=-1;targets=[];hint=null;anim=null;report=null;busy=false;
+  card={k:'info',h:'Finish the win',p:'You are winning. Trade pieces, keep everything defended, and checkmate before your 3 minutes run out.'};
+  AU.intensity=1;save();go('play');setInGame(true);render();
+}
+function renderDrill(){
+  const el=document.getElementById('drill');if(!el)return;
+  const mine=MATCHES.filter(m=>m.win&&!m.drill).slice(0,3).map(m=>({n:`From your game vs ${hEsc(m.bot.n)}`,d:`You were ${evTxt(m.win.ev)} on move ${m.win.no}. Finish it this time.`,f:m.win.fen,me:1}));
+  el.innerHTML=[...mine,...DRILLS].map((x,i)=>`<button class="row t cream drr" type="button" data-df="${i}">${med('w'+(x.me?'k':i===0?'r':i===1?'n':'q'),x.me?'rose':'sage')}<div><b>${x.n}</b><small>${x.d}</small></div><span class="pill end">3 min</span></button>`).join('');
+  el._list=[...mine,...DRILLS];
+}
+document.addEventListener('click',e=>{
+  const d=e.target.closest('#drill [data-df]');if(d){const L=document.getElementById('drill')._list||[],x=L[+d.dataset.df];if(x){unlock();drillGame(x.f,x.n)}return}
+  const h=e.target.closest('#histl [data-mid]');if(h){const m=MATCHES.find(x=>x.id===h.dataset.mid);if(m){unlock();openReport({...m})}}
+});
 
 
 const PV={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -1257,7 +1327,8 @@ let STORE=null,dbReady=false,wTimer=0,writing=false;const dirty={};
 function rsave(k,v){if(!dbReady)return;dirty[k]=JSON.stringify(v);clearTimeout(wTimer);wTimer=setTimeout(flush,500)}
 async function flush(){if(writing)return;writing=true;try{while(Object.keys(dirty).length){const k=Object.keys(dirty)[0],j=dirty[k];delete dirty[k];try{await STORE.set(k,j)}catch(e){}}}finally{writing=false;if(Object.keys(dirty).length)flush()}}
 const saveAll=()=>{LS('chesscoach.stats.r1',stats);LS('chesscoach.profile.r1',P);rsave('profile',P);rsave('stats',stats)};
-const snap=()=>({ucis,UC,S,flipped,cls,rec,evalW,gm,gl,tbs,maxLead,over:!!over,CK});
+let fen0='',drill=false,MATCHES=(()=>{const m=LS('chesscoach.matches.r1');return Array.isArray(m)?m:[]})();
+const snap=()=>({ucis,UC,S,flipped,cls,rec,evalW,gm,gl,tbs,maxLead,over:!!over,CK,fen0,drill});
 const save=()=>{const s=snap();LS('chesscoach.game.r1',s);rsave('game',s)};
 
 /* ---------- sound ---------- */
@@ -1427,10 +1498,10 @@ function finish(st,quiet=false){
   if(sm.n>=15&&sm.acc>=80)give('sharp');if(P.placed>=5)give('placed');if(P.ws>=3)give('streak3');
   if(won&&rated&&gl===1)give('cass');if(won&&rated&&gl===2)give('clive');if(P.days>=3)give('daily3');
   if(P.placed>=5&&P.rating>=600)give('knight');
-  P.hist.unshift({d,o:gl,fn:gm==='online'&&ON?ON.opp.name:undefined,r:won?'w':draw?'d':'l',a:sm.acc,n:sm.n,dl:rated&&before.placed>=5?delta:null,m:gm,why:st.why,s:sm.n>=6?sm.style:null});P.hist=P.hist.slice(0,25);
+  const mid='g'+Date.now();P.hist.unshift({id:mid,d,o:gl,fn:gm==='online'&&ON?ON.opp.name:undefined,r:won?'w':draw?'d':'l',a:sm.acc,n:sm.n,dl:rated&&before.placed>=5?delta:null,m:drill?'drill':gm,why:st.why,s:sm.n>=6?sm.style:null});P.hist=P.hist.slice(0,25);
   const tok=sm.n?(won?30:draw?20:10)+(gm==='ranked'?10:0)+nb.length*25:0;addTok(tok);AU.intensity=0;
   saveAll();save();
-  onlineFinished(st);report={st,won,draw,sm,delta,rated,revealRank,xpg:sm.n?xpg:0,nb,before,bot,tok};
+  onlineFinished(st);report={st,won,draw,sm,delta,rated,revealRank,xpg:sm.n?xpg:0,nb,before,bot,tok};try{saveMatch(report,mid,score)}catch(e){}
   card={k:'end',h:draw?'Draw':won?'You won!':'You lost',p:st.why+(tok?` · +${tok} tokens`:'')};
   if(quiet)beep(won?'up':'end');
   if(!quiet){render();const mate=st.why==='Checkmate';
@@ -1440,7 +1511,7 @@ function finish(st,quiet=false){
 
 /* ---------- flow ---------- */
 function newGame(){
-  reset();const t=TC[S.tc];CK=t?{w:t[0]*1000,b:t[0]*1000,inc:t[1]*1000,run:null,last:0}:null;sans=[];ucis=[];keys=[key()];cls=[];rec=[];evalW=0;tbs=0;maxLead=0;
+  reset();const t=TC[S.tc];CK=t?{w:t[0]*1000,b:t[0]*1000,inc:t[1]*1000,run:null,last:0}:null;sans=[];ucis=[];keys=[key()];cls=[];rec=[];evalW=0;tbs=0;maxLead=0;fen0='';drill=false;
   gm=S.mode;gl=+S.level;UC=S.color==='r'?(Math.random()<.5?'w':'b'):S.color;flipped=UC==='b';
   over=null;pending=null;reveal=false;sel=-1;targets=[];hint=null;anim=null;report=null;
   card={k:'info',h:gm==='ranked'?'Ranked':'Practice',p:UC==='b'?`${BOTS[gl].n} moves first`:''};
@@ -1606,9 +1677,9 @@ function renderRank(){
   $('tiles').innerHTML=[['rose',P.games,'Games'],['sage',P.wins,'Wins'],['cream',avg?avg+'%':'–','Avg accuracy'],['rust',P.bestWs,'Best streak']].map(([c,v,l])=>`<div class="tile t ${c}"><div class="num">${v}</div><span>${l}</span></div>`).join('');
   const L=lvlOf(P.xp);
   $('lvlp').innerHTML=`<div class="top"><h3>Level ${L.l}</h3><small>${L.xp} / ${L.need} XP · ${P.days||0}-day streak</small></div><div class="bar"><i style="width:${Math.round(L.xp/L.need*100)}%"></i></div>`;
-  $('histl').innerHTML=P.hist.length?P.hist.slice(0,10).map(h=>{const b=BOTS[h.o]||BOTS[0];
-    return`<div class="row t cream">${med('b'+b.pc,b.c)}<div><b>${h.r==='w'?'Win':h.r==='l'?'Loss':'Draw'} vs ${h.fn?h.fn:b.n}</b><small>${h.a}% · ${h.m==='ranked'?'Ranked':h.m==='online'?'Friend match':'Practice'}</small></div>
-    <div class="end"><span class="pill ${h.r}">${h.r==='w'?'Won':h.r==='l'?'Lost':'Draw'}</span>${h.dl!==null&&h.dl!==undefined?`<small>${h.dl>=0?'+':''}${h.dl}</small>`:''}</div></div>`}).join(''):'<div class="empty pnl">No matches yet</div>';
+  $('histl').innerHTML=P.hist.length?P.hist.slice(0,10).map(h=>{const b=BOTS[h.o]||BOTS[0],sv=h.id&&MATCHES.some(x=>x.id===h.id);
+    return`<${sv?'button type="button"':'div'} class="row t cream${sv?' hrow':''}"${sv?` data-mid="${h.id}"`:''}>${med('b'+b.pc,b.c)}<div><b>${h.r==='w'?'Win':h.r==='l'?'Loss':'Draw'} vs ${h.fn?h.fn:b.n}</b><small>${h.a}% · ${h.m==='ranked'?'Ranked':h.m==='online'?'Friend match':h.m==='drill'?'Finish the win':'Practice'}${sv?' · See report':''}</small></div>
+    <div class="end"><span class="pill ${h.r}">${h.r==='w'?'Won':h.r==='l'?'Lost':'Draw'}</span>${h.dl!==null&&h.dl!==undefined?`<small>${h.dl>=0?'+':''}${h.dl}</small>`:''}</div></${sv?'button':'div'}>`}).join(''):'<div class="empty pnl">No matches yet</div>';
 }
 function renderBadges(){badgesView()}
 function renderLearn(){
@@ -1634,11 +1705,11 @@ function go(v){if(v==='home'&&view!=='home')homeEnter=true;view=v;document.query
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.go===(v==='play'?'home':v)?'page':'false'));syncInGame();render();scrollTo(0,0);viewIn(v)}
 
 /* ---------- match report ---------- */
-function openReport(){
-  if(!report)return;const R=report,sm=R.sm,b=R.bot;
+function openReport(X){
+  if(X&&X.sm)report=X;if(!report)return;const R=report,sm=R.sm,b=R.bot,RG=R.gm||gm;
   const tc=R.won?'sage':R.draw?'cream':'rose',rk=P.placed>=5?rankOf(P.rating):null,L=lvlOf(P.xp),S1=STY[sm.style];
   let rateTile;
-  if(!R.rated)rateTile=`<div class="tile t cream"><div class="num">–</div><span>${gm==='ranked'?'Too short':'Unrated'}</span></div>`;
+  if(!R.rated)rateTile=`<div class="tile t cream"><div class="num">–</div><span>${RG==='ranked'?'Too short':'Unrated'}</span></div>`;
   else if(R.revealRank)rateTile=`<div class="tile t ${rk.c}"><div class="num" style="font-size:34px">${rk.name} ${rk.div}</div><span>New rank · ${P.rating}</span></div>`;
   else if(P.placed<5)rateTile=`<div class="tile t cream"><div class="num">${P.placed}/5</div><span>Placements</span></div>`;
   else rateTile=`<div class="tile t ${R.delta>=0?'sage':'rust'}"><div class="num">${R.delta>=0?'+':''}${R.delta}</div><span>Rating ${P.rating}</span></div>`;
@@ -1648,9 +1719,10 @@ function openReport(){
   const lab=s=>`<div class="lab"><svg class="orn"></svg>${s}</div>`;
   const keys=sm.keys.map(kmCard).join('');const _old=sm.keys.map(m=>`<div class="km t cream"><div class="kh"><i style="background:${CL[m.k][2]}">${CL[m.k][1]}</i><b>Move ${m.no} · ${m.san}</b><em>−${(m.loss/100).toFixed(1)}</em></div><p>${m.a}</p>${m.b?`<p><b>Instead:</b> ${m.b}</p>`:''}</div>`).join('');
   $('rpb').innerHTML=`
-    <div class="res t ${tc}"><small>${gm==='ranked'?'Ranked':'Practice'} · vs ${b.n} (${b.r})</small><h2>${R.won?'Victory':R.draw?'Draw':'Defeat'}</h2><p>${R.st.why} · ${sm.n} moves</p></div>
+    <div class="res t ${tc}"><small>${R.drill?'Finish the win':RG==='ranked'?'Ranked':RG==='online'?'Friend match':'Practice'} · vs ${b.n} (${b.r})${R.d?` · ${new Date(R.d).toLocaleDateString(undefined,{month:'short',day:'numeric'})}`:''}</small><h2>${R.won?'Victory':R.draw?'Draw':'Defeat'}</h2><p>${R.st.why} · ${sm.n} moves</p></div>
     <div class="duo"><div class="tile t cream"><div class="num">${sm.n?sm.acc+'%':'–'}</div><span>Accuracy</span></div>${rateTile}</div>
-    ${sm.story?`<div class="stk"><div class="lst t cream story"><p>${sm.story}</p></div></div>`:''}
+    ${R.drill?`<div class="stk"><div class="lst t cream story"><p>${R.won?'Converted. You turned a winning position into a win.':'Not converted this time. Trade pieces, keep everything defended, and move faster on easy moves.'}</p></div></div>`:sm.story?`<div class="stk"><div class="lst t cream story"><p>${sm.story}</p></div></div>`:''}
+    ${advGraph(R)}
     ${sm.n>=6?`${lab('Your style')}<div class="stk"><div class="lst t sage sty"><div class="sh2"><h3>${S1[0]}</h3>${sm.trend?`<span>${sm.trend}</span>`:''}</div><p>${S1[1]}</p><p><b>Try:</b> ${sm.advice}</p></div></div>`:''}
     ${lab('Your moves')}<div class="cnt">${cnt}</div>
     ${keys?`${lab('Key mistakes')}${kmLegend()}<div class="stk">${keys}</div>`:''}
@@ -1660,13 +1732,13 @@ function openReport(){
     ${phs?`${lab('Accuracy by phase')}<div class="pnl" style="padding:4px 16px">${phs}</div>`:''}
     ${lab('Rewards')}
     <div class="pnl lvl"><div class="top"><h3>+${R.xpg} XP</h3><small>Level ${L.l}${L.l>R.before.lv?' · Level up!':''}</small></div><div class="bar"><i style="width:${Math.round(L.xp/L.need*100)}%"></i></div>${nb?`<div class="rw">${nb}</div>`:''}</div>
-    <div class="acts"><button class="btn" data-r="home">Home</button><button class="btn" data-r="train">Train</button>${gm==='online'?'':'<button class="btn pri" data-r="again">Rematch</button>'}</div>`;
+    <div class="acts"><button class="btn" data-r="home">Home</button><button class="btn" data-r="train">Train</button>${RG==='online'?'':R.drill?'<button class="btn pri" data-r="again">Try again</button>':'<button class="btn pri" data-r="again">Rematch</button>'}</div>`;
   $('report').classList.add('on');$('rpb').scrollTop=0;
 }
 $('report').addEventListener('click',e=>{
   const b=e.target.closest('[data-r]');if(!b){if(e.target===$('report'))$('report').classList.remove('on');return}
   $('report').classList.remove('on');const a=b.dataset.r;
-  if(a==='rank')go('rank');else if(a==='train'){go('learn');const l=mineSet();if(l.length)pzOpen(l,'mine')}else if(a==='home')go('home');else if(a==='again'){go('play');unlock();showVS(()=>{newGame()})}
+  if(a==='rank')go('rank');else if(a==='train'){go('learn');const l=mineSet();if(l.length)pzOpen(l,'mine')}else if(a==='home')go('home');else if(a==='again'){if(report&&report.drill&&report.fen0){unlock();drillGame(report.fen0,report.drillName)}else{go('play');unlock();showVS(()=>{newGame()})}}
 });
 
 /* ---------- training ---------- */
@@ -1781,7 +1853,7 @@ function renderTrain(){
     <div class="dr"><span>${P.pzStreak?`${P.pzStreak}-day streak`:'Finish 6 to start a streak'}</span><button class="btn pri" data-t="daily">${D.done>=6?'Extra round':D.done?'Continue':'Start'}</button></div>`;
   const all=P.pz||[],due=dueMine().length;
   $('mine').innerHTML=`<div class="row t cream">${med('wk','rust')}<div><b>${all.length?`${all.length} saved position${all.length>1?'s':''}`:'Nothing yet'}</b><small>${all.length?`${due} due today${P.pzMast?` · ${P.pzMast} mastered`:''}`:'Your game mistakes land here'}</small></div>${all.length?`<div class="end"><button class="btn" data-t="mine">Review</button></div>`:''}</div>`;
-  $('themes').innerHTML=Object.keys(THEMES).map(t=>{const T=THEMES[t],a=PZALL.filter(p=>p.t===t),s=a.filter(p=>(P.pzd||{})[p.id]).length;
+  renderDrill();$('themes').innerHTML=Object.keys(THEMES).map(t=>{const T=THEMES[t],a=PZALL.filter(p=>p.t===t),s=a.filter(p=>(P.pzd||{})[p.id]).length;
     return`<button class="row t cream thr" data-t="${t}">${med('w'+T.pc,T.c)}<div><b>${T.n}</b><small>${s}/${a.length} solved</small></div>${rt[0]===t&&Object.keys(stats.tags).length?'<span class="pill end">For you</span>':''}</button>`}).join('');
 }
 $('daily').addEventListener('click',e=>{if(e.target.closest('[data-t]'))pzOpen(dailySet(),'daily')});
@@ -1858,7 +1930,7 @@ function start(d){
   let s=d&&d.ucis?d:LS('chesscoach.game.r1');
   if(s&&Array.isArray(s.ucis)){
     if(s.S)S={...S,...s.S};UC=s.UC==='b'?'b':'w';flipped=!!s.flipped;gm=s.gm==='ranked'?'ranked':s.gm==='online'?'online':'practice';gl=Math.max(0,Math.min(2,+s.gl||0));tbs=+s.tbs||0;maxLead=+s.maxLead||0;
-    reset();sans=[];ucis=[];keys=[key()];cls=[];rec=[];CK=null;
+    fen0=typeof s.fen0==='string'?s.fen0:'';drill=!!s.drill&&!!fen0;if(fen0)loadFEN(fen0);else reset();sans=[];ucis=[];keys=[key()];cls=[];rec=[];CK=null;
     const was=sound;sound=false;
     for(const u of s.ucis){const m=legal().find(x=>uci(x)===u);if(!m)break;play(m,false)}
     sound=was;anim=null;CK=s.CK&&typeof s.CK.w==='number'?{...s.CK,last:Date.now()}:null;
@@ -1884,9 +1956,10 @@ async function claudeStore(){
 (async()=>{try{
   const st=window.ccWeb?await new Promise(r=>{if(window.ccStoreP)r(window.ccStoreP);else addEventListener('ccstore',()=>r(window.ccStoreP),{once:true})}):await claudeStore();
   if(!st){ccLoaded=true;render();return}STORE=st;
-  const [rp,rs,rg]=await Promise.all([st.get('profile'),st.get('stats'),st.get('game')]);
+  const [rp,rs,rg,rm]=await Promise.all([st.get('profile'),st.get('stats'),st.get('game'),st.get('matches').catch(()=>null)]);
   whenIdle(()=>{
     dbReady=true;
+    mergeMatches(rm);
     if(rp&&(rp.games||0)>=(P.games||0)){P={...P,...rp};if(rs)stats={...stats,...rs,tags:rs.tags||{}};LS('chesscoach.profile.r1',P);LS('chesscoach.stats.r1',stats)}
     else{rsave('profile',P);rsave('stats',stats)}
     const lg=snap();
@@ -2773,5 +2846,15 @@ html body .port.emo{background-size:cover!important;background-position:center t
 html,body{overflow-x:hidden;overflow-x:clip;max-width:100%}
 [data-view],#homev,.home{overflow-x:clip;max-width:100%}
 #rst{box-sizing:border-box}
+
+/* ===== ADVANTAGE GRAPH + PAST REPORTS + FINISH THE WIN ===== */
+.agw{padding:10px 10px 12px;background:#0f0f0f;border:3px solid #000;box-shadow:0 0 0 2px #fff,5px 5px 0 2px #ff2e88}
+.ag{display:block;width:100%;height:auto}
+.ag-a{font:800 9px "Barlow Semi Condensed",sans-serif;fill:#fff;paint-order:stroke;stroke:#000;stroke-width:3px;stroke-linejoin:round;letter-spacing:.08em}
+.ag-t{font:400 12px Anton,Impact,sans-serif;paint-order:stroke;stroke:#000;stroke-width:3px;stroke-linejoin:round;letter-spacing:.02em}
+.ag-c{margin:8px 2px 0;color:#eee;font-size:15px;line-height:1.4}.ag-c b{color:#c8ff2e}
+#histl .hrow{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+#drill .drr{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.ag-k{display:flex;gap:14px;margin:0 2px 6px;font:800 12px "Barlow Semi Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase}.ag-k .u{color:#c8ff2e}.ag-k .d{color:#ff2e88}
 </style>
 </body></html>
